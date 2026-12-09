@@ -4,6 +4,8 @@ import org.json.*;
 import org.junit.Test;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.*;
 
 public class EngineTest {
@@ -11,6 +13,7 @@ public class EngineTest {
         long now = 100000, sequence;
         boolean locked = true, unlocked = true, pauseFails, writeFails, bfu;
         int reboots, pauses;
+        String pausedProfile, pausedParent;
         JSONObject saved = new JSONObject();
         Queue<Runnable> actions = new ArrayDeque<>();
         Engine engine;
@@ -36,7 +39,7 @@ public class EngineTest {
         public boolean unlocked(String id) { return unlocked; }
         public boolean bfu() { return bfu; }
         public void validate(Settings c) { }
-        public void pause(String id, String parent) { pauses++; if (duringPause != null) duringPause.run(); if (pauseFails) throw new IllegalStateException("pause_failed"); }
+        public void pause(String id, String parent) { pauses++; pausedProfile = id; pausedParent = parent; if (duringPause != null) duringPause.run(); if (pauseFails) throw new IllegalStateException("pause_failed"); }
         public void reboot() { reboots++; }
     }
     @Test public void timedActionRechecksLockBeforeReboot() throws Exception {
@@ -137,6 +140,72 @@ public class EngineTest {
             h.event("password_failure", "admin", 0, 1); h.execute();
             assertEquals(choice.equals("abort") ? 0 : 1, h.reboots);
         }
+    }
+    @Test public void stockMenuPassesThroughUnlessEnabledWithAProfile() throws Exception {
+        Harness h = new Harness();
+        try { h.configure("power_menu_enabled", true); fail(); }
+        catch (IllegalArgumentException expected) { assertEquals("invalid_profile", expected.getMessage()); }
+        h.configure("profile", "17:21");
+        for (String action : new String[]{"reboot", "shutdown"}) assertTrue(h.engine.powerMenu(action).get());
+        assertTrue(h.actions.isEmpty()); assertEquals("idle", h.engine.status().getString("action"));
+        try { h.engine.powerMenu("restart"); fail(); } catch (IllegalArgumentException expected) { }
+    }
+    @Test public void explicitMenuPressWaitsForPauseEvenBeforeFirstUnlockAndNeverRebootsFromDaemon() throws Exception {
+        for (String action : new String[]{"reboot", "shutdown"}) {
+            Harness h = new Harness(); h.bfu = true;
+            h.configure("power_menu_enabled", true, "user", "12:16", "profile", "17:21");
+            var permit = h.engine.powerMenu(action);
+            h.duringPause = () -> assertFalse(permit.isDone());
+            assertFalse(h.engine.powerMenu("shutdown").get()); // second press cannot claim the same pause
+            assertEquals(1, h.actions.size()); h.execute();
+            assertTrue(permit.get()); assertEquals(1, h.pauses); assertEquals(0, h.reboots);
+            assertEquals("17:21", h.pausedProfile); assertEquals("12:16", h.pausedParent);
+            JSONObject status = h.engine.status();
+            assertEquals(action + "_requested", status.getString("action")); assertEquals("power_menu_" + action, status.getString("trigger"));
+            String log = status.getJSONArray("log").toString();
+            assertTrue(log.contains("profile_paused") && log.indexOf("profile_paused") < log.indexOf("power_menu_" + action + "_requested"));
+            h.restart("boot-a"); h.engine.tick(); assertTrue(h.actions.isEmpty());
+        }
+    }
+    @Test public void menuHonorsPauseFailureAndExplicitRetryDoesNotNeedAnAutomaticRearm() throws Exception {
+        for (String choice : new String[]{"abort", "reboot"}) {
+            Harness h = new Harness(); h.configure("power_menu_enabled", true, "profile", "17:21", "profile_failure", choice);
+            h.pauseFails = true; var permit = h.engine.powerMenu("shutdown"); h.execute();
+            assertEquals(choice.equals("reboot"), permit.get());
+            assertEquals(choice.equals("abort") ? "failed" : "shutdown_requested", h.engine.status().getString("action"));
+            h.pauseFails = false; permit = h.engine.powerMenu("shutdown"); h.execute();
+            assertTrue(permit.get()); assertEquals(2, h.pauses); assertEquals(0, h.reboots);
+        }
+    }
+    @Test public void powerOffAdoptsRunningTimerPauseAndSurvivesUnlockAndSecurityTrigger() throws Exception {
+        Harness h = new Harness(); h.configure("power_menu_enabled", true, "profile", "17:21", "timed_enabled", true, "timed_minutes", 1,
+                "fail_enabled", true, "fail_limit", 1);
+        h.unlock(); h.now += 60000; h.engine.tick();
+        var permit = new AtomicReference<CompletableFuture<Boolean>>();
+        h.duringPause = () -> {
+            try { permit.set(h.engine.powerMenu("shutdown")); h.unlock(); h.event("password_failure", "admin", 0, 1); }
+            catch (Exception e) { throw new AssertionError(e); }
+        };
+        h.execute(); assertTrue(permit.get().get()); assertEquals(1, h.pauses); assertEquals(0, h.reboots);
+        assertEquals("shutdown_requested", h.engine.status().getString("action"));
+    }
+    @Test public void menuDoesNotTakeOverAnAcceptedSecurityReboot() throws Exception {
+        Harness h = new Harness(); h.configure("power_menu_enabled", true, "profile", "17:21", "fail_enabled", true, "fail_limit", 1);
+        h.event("password_failure", "admin", 0, 1);
+        assertFalse(h.engine.powerMenu("shutdown").get()); h.execute();
+        assertEquals(1, h.pauses); assertEquals(1, h.reboots);
+    }
+    @Test public void failedMenuReservationDoesNotPauseOrLeaveTheEngineRunning() throws Exception {
+        Harness h = new Harness(); h.configure("power_menu_enabled", true, "profile", "17:21"); h.writeFails = true;
+        try { h.engine.powerMenu("shutdown"); fail(); } catch (java.io.IOException expected) { }
+        assertTrue(h.actions.isEmpty()); assertEquals("idle", h.engine.status().getString("action"));
+        h.writeFails = false; h.configure("power_menu_enabled", false);
+    }
+    @Test public void interruptedPowerMenuRequestIsNotReplayedAndCanBeAcknowledged() throws Exception {
+        Harness h = new Harness(); h.configure("power_menu_enabled", true, "profile", "17:21");
+        h.engine.powerMenu("shutdown"); h.actions.clear(); h.restart("boot-a");
+        assertEquals("failed", h.engine.status().getString("action"));
+        h.engine.acknowledge(); h.engine.tick(); assertTrue(h.actions.isEmpty());
     }
     @Test public void storageFailureNeverExecutes() throws Exception {
         Harness h = new Harness(); h.configure("fail_enabled", true, "fail_limit", 1); h.writeFails = true;

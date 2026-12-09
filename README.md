@@ -3,6 +3,7 @@
 Pause a selected work profile and fully reboot an Android phone into **Before
 First Unlock (BFU)**. Root enforcement runs independently of the settings app.
 
+- Optional work-profile pause before **Restart** or **Power off** in Android’s power menu.
 - Configurable time since the last unlock: always on, scheduled, or both.
 - Independent, 24/7 failed-unlock threshold.
 - Optional lock-screen panic PIN/password through Vector/LSPosed.
@@ -22,15 +23,23 @@ All triggers start disabled; **Save changes** applies your choices.
 For credential-failure monitoring, activate the app's device-admin receiver. It
 requests only `watch-login`, not device-owner access or data-wipe permission.
 For another user's failures, install and activate the matching APK in that user.
-For authenticated-only unlock timing, biometric failures or a panic credential,
+For power-menu actions, authenticated-only unlock timing, biometric failures or a panic credential,
 enable Repose's **System UI** scope in Vector/LSPosed and restart the framework.
-The app reports whether the required hook contracts are available.
+The app reports hook availability under **Status and permissions**. Power-menu
+support requires a System UI menu that uses Android’s status-bar power actions.
 
 A full reboot clears temporary root. Enforcement becomes available again when
 root and the module service are restored. A framework-only soft restart is **not
 BFU** and is not a reboot action in Repose.
 
 ## Rules and controls
+
+**Power menu:** In **Device and work profile**, select your work profile, enable
+**Pause before Restart or Power off in the power menu**, then **Save changes**.
+Opening or dismissing the menu does nothing. When you choose an action, Repose
+checks that the profile is in quiet mode and has stopped before Android restarts
+or powers off. **If pausing fails** lets you cancel or continue with that same
+action. Without the root engine, the stock menu works normally.
 
 **Any unlock** includes trusted-device unlocks. Credential/biometric-only options
 require the hook plus an actual lock-screen dismissal. Screen wakes and storage

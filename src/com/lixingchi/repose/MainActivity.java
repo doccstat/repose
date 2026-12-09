@@ -297,14 +297,14 @@ public final class MainActivity extends AppCompatActivity {
     void renderHome() {
         page = "home"; navigation(); body.removeAllViews(); scroll.scrollTo(0, 0); footer.setVisibility(View.GONE);
         JSONObject c = status.optJSONObject("config");
-        boolean timed = Controls.timers(c), security = Controls.security(c);
+        boolean timed = Controls.timers(c), untimed = Controls.untimed(c);
         String action = status.optString("action", "idle");
         heading(body, Controls.summary(this, status));
-        if (!timed && !security && action.equals("idle")) body.addView(label(getString(R.string.choose_rule)));
-        if (security && timed && !status.optBoolean("armed")) body.addView(label(getString(R.string.timer_waiting_unlock)));
-        if (status.optBoolean("snoozed") && security) body.addView(label(getString(R.string.snoozed)));
+        if (!timed && !untimed && action.equals("idle")) body.addView(label(getString(R.string.choose_rule)));
+        if (untimed && timed && !status.optBoolean("armed")) body.addView(label(getString(R.string.timer_waiting_unlock)));
+        if (status.optBoolean("snoozed") && untimed) body.addView(label(getString(R.string.snoozed)));
         if (status.optBoolean("skipped")) body.addView(label(getString(R.string.skipped)));
-        if (action.equals("failed") || action.equals("reboot_requested")) button(body, R.string.acknowledge, true, () -> confirmControl("acknowledge", R.string.acknowledge_confirmation, R.string.acknowledge));
+        if (action.equals("failed") || action.equals("reboot_requested") || action.equals("shutdown_requested")) button(body, R.string.acknowledge, true, () -> confirmControl("acknowledge", R.string.acknowledge_confirmation, R.string.acknowledge));
         if (timed && action.equals("idle")) {
             if (status.optBoolean("snoozed") || status.optBoolean("skipped")) button(body, R.string.resume, false, () -> confirmControl("resume", R.string.resume_confirmation, R.string.resume));
             else button(body, R.string.snooze, false, this::snooze);
@@ -312,7 +312,7 @@ public final class MainActivity extends AppCompatActivity {
         }
         section(body, R.string.reboot_action);
         new Row(body, getString(R.string.group_device), c.optString("profile").equals("none") ? getString(R.string.reboot_only)
-                : getString(R.string.pause_then_reboot, identityName(c.optString("profile"))), () -> group("device"));
+                : getString(c.optBoolean("power_menu_enabled") ? R.string.pause_power_menu : R.string.pause_then_reboot, identityName(c.optString("profile"))), () -> group("device"));
         section(body, R.string.timers);
         new Row(body, getString(R.string.group_timer), c.optBoolean("timed_enabled") ? getString(R.string.duration_without_unlock, duration(c.optInt("timed_minutes"))) : getString(R.string.off), () -> group("timer"));
         new Row(body, getString(R.string.group_window), c.optBoolean("window_enabled") ? getString(R.string.schedule_summary, time(c.optString("window_start")), time(c.optString("window_end")), duration(c.optInt("window_minutes"))) : getString(R.string.off), () -> group("window"));
@@ -365,7 +365,7 @@ public final class MainActivity extends AppCompatActivity {
         section(body, R.string.engine);
         new Row(body, getString(R.string.engine), status == null ? getString(R.string.unavailable) : getString(R.string.engine_active, status.optString("version")), null);
         JSONObject hooks = status == null ? new JSONObject() : status.optJSONObject("hooks");
-        for (String key : new String[]{"credential", "panic", "fingerprint", "face"})
+        for (String key : new String[]{"credential", "panic", "fingerprint", "face", "power_menu"})
             new Row(body, text("capability_" + key), getString(hooks != null && hooks.optBoolean(key) ? R.string.available : R.string.unavailable), null);
         section(body, R.string.permissions);
         boolean notifications = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;

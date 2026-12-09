@@ -131,6 +131,15 @@ hook capability reports. On each ROM, check that the quiet-mode worker's attribu
 succeeds and each biometric failure produces exactly one event after callback
 registration. Also check that a matching panic credential returns a rejected
 Android authentication result while dispatching the security action.
+For the power-menu rule, confirm **Power menu restart and power off** is available.
+Enable the rule with an active work profile. Open and dismiss the menu: the
+profile must stay on. Test Restart and Power off separately. Check `profile_paused`
+before `power_menu_reboot_requested` or `power_menu_shutdown_requested` in exported diagnostics, the
+actual device outcome and that the profile stays paused at the next boot. Repeat
+with the profile already paused and with a denied pause under each failure choice.
+With the rule off, ordinary menu presses must not pause the profile. The safe-mode
+confirmation and framework-only restart are not ordinary power-menu requests.
+
 Exercise a short locked timer through suspend, a real unlock just before
 the deadline, each failure/reset mode, panic PIN/password and both SMS modes.
 Confirm the selected work profile stops and the device actually fully reboots;

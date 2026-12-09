@@ -27,7 +27,7 @@ public final class Settings {
         new Field("device", "user", "0:0", "user", 0, 0),
         choice("device", "unlock_scope", "any", "authenticated", "credential"),
         new Field("device", "profile", "none", "profile", 0, 0),
-        choice("device", "profile_failure", "abort", "reboot"),
+        flag("device", "power_menu_enabled"), choice("device", "profile_failure", "abort", "reboot"),
         flag("timer", "timed_enabled"), number("timer", "timed_minutes", 180, 1, 525600),
         new Field("timer", "timed_wait_locked", true, "bool", 0, 0),
         flag("window", "window_enabled"), number("window", "window_minutes", 180, 1, 525600),
@@ -65,6 +65,7 @@ public final class Settings {
         }
         identity(s("user")); identity(s("failure_user"));
         if (!s("profile").equals("none")) identity(s("profile"));
+        else if (b("power_menu_enabled")) throw new IllegalArgumentException("invalid_profile");
         for (String key : Arrays.asList("window_start", "window_end")) {
             if (!s(key).matches("[0-2][0-9]:[0-5][0-9]")) throw new IllegalArgumentException("invalid_" + key);
             LocalTime.parse(s(key));

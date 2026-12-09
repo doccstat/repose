@@ -12,6 +12,14 @@ public class WireTest {
         Wire.write(output, new JSONObject().put("message", text));
         assertEquals(text, Wire.read(new ByteArrayInputStream(output.toByteArray())).getString("message"));
     }
+    @Test public void onlyAnExplicitPermitOrADeclinedHandoffReleasesTheMenu() throws Exception {
+        for (boolean proceed : new boolean[]{false, true})
+            assertEquals(proceed, Wire.powerMenuReply(new JSONObject().put("ok", true).put("proceed", proceed)));
+        for (String unsupported : new String[]{"forbidden", "unknown_operation"})
+            assertTrue(Wire.powerMenuReply(new JSONObject().put("ok", false).put("error", unsupported)));
+        try { Wire.powerMenuReply(new JSONObject().put("ok", true)); fail(); } catch (org.json.JSONException expected) { }
+        try { Wire.powerMenuReply(new JSONObject().put("ok", false).put("error", "engine_timeout")); fail(); } catch (IOException expected) { }
+    }
     @Test public void rejectsOversizedNegativeTruncatedAndInvalidJson() throws Exception {
         for (int size : new int[]{-1, 0, Wire.LIMIT + 1, 10}) {
             ByteArrayOutputStream output = new ByteArrayOutputStream();

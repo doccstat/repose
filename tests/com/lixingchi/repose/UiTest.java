@@ -167,6 +167,19 @@ public class UiTest {
         activity.form.put("user", "12:44"); activity.form.update();
         assertEquals("10:42", activity.form.configuration().getString("profile"));
     }
+    @Test public void powerMenuSwitchRequiresProfileAndReportsItsOwnCapability() throws Exception {
+        JSONObject status = status(); open(status); activity.group("device");
+        ((MaterialSwitch)activity.form.fields.get("power_menu_enabled")).setChecked(true);
+        activity.save(); assertTrue(sent.isEmpty());
+        assertEquals(activity.getString(R.string.error_invalid_profile), ((MainActivity.Row)activity.form.fields.get("profile")).error.getText());
+        assertTrue(text(activity.form.requirements).contains(activity.getString(R.string.error_hook_unavailable)));
+        activity.form.put("profile", "10:42"); status.getJSONObject("hooks").put("power_menu", true); activity.form.update();
+        assertFalse(text(activity.form.requirements).contains(activity.getString(R.string.error_hook_unavailable)));
+        activity.save(); drain(); assertTrue(sent.get(0).getJSONObject("config").getBoolean("power_menu_enabled"));
+        status.getJSONObject("config").put("power_menu_enabled", true).put("profile", "10:42"); activity.render(status);
+        assertTrue(text(activity.body).contains(activity.getString(R.string.pause_power_menu, "Work")));
+        assertTrue(text(activity.body).contains(activity.getString(R.string.protection_on)));
+    }
     @Test public void remoteModeShowsOnlyRelevantFieldsAndKeepsExactDraft() throws Exception {
         open(status()); activity.group("remote");
         assertEquals(View.GONE, activity.form.blocks.get("inbox_url").getVisibility());

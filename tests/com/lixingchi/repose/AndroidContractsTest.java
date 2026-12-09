@@ -28,6 +28,9 @@ public class AndroidContractsTest {
         users.getMethod("requestQuietModeEnabled", String.class, boolean.class, int.class, IntentSender.class, int.class);
         Class.forName("android.app.IActivityManager").getMethod("isUserRunning", int.class, int.class);
         Class.forName("android.app.admin.IDevicePolicyManager").getMethod("isAdminActive", ComponentName.class, int.class);
+        Class<?> menu = Class.forName("com.android.internal.statusbar.IStatusBarService$Stub$Proxy");
+        assertEquals(void.class, menu.getDeclaredMethod("reboot", boolean.class).getReturnType());
+        assertEquals(void.class, menu.getDeclaredMethod("shutdown").getReturnType());
         Class<?> trust = Class.forName("android.app.trust.ITrustManager");
         try { trust.getMethod("isDeviceLocked", int.class, int.class); }
         catch (NoSuchMethodException old) { trust.getMethod("isDeviceLocked", int.class); }

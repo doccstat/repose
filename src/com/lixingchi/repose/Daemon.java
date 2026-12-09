@@ -78,12 +78,16 @@ public final class Daemon {
             if (!root && !hook(uid) && !app(uid)) throw new SecurityException("forbidden");
             return new JSONObject().put("ok", true).put("boot", boot);
         }
-        if (op.equals("hook") || op.equals("panic") || op.equals("capabilities")) {
+        if (op.equals("hook") || op.equals("panic") || op.equals("capabilities") || op.equals("power_menu")) {
             if (!root && !hook(uid)) throw new SecurityException("forbidden");
+            if (op.equals("power_menu")) {
+                boolean proceed = engine.powerMenu(request.getString("action")).get(35, TimeUnit.SECONDS);
+                return new JSONObject().put("ok", true).put("proceed", proceed);
+            }
             if (op.equals("capabilities")) {
                 synchronized (this) {
                     JSONObject reported = new JSONObject();
-                    for (String key : new String[]{"credential", "panic", "fingerprint", "face"}) reported.put(key, request.optBoolean(key));
+                    for (String key : new String[]{"credential", "panic", "fingerprint", "face", "power_menu"}) reported.put(key, request.optBoolean(key));
                     hooks = reported;
                     hookSeen = device.elapsed();
                 }
@@ -113,6 +117,7 @@ public final class Daemon {
                             || proposed.s("fail_source").equals("hook") && proposed.b("fail_enabled")) && !hooks.optBoolean("credential"))
                         throw new IllegalStateException("hook_unavailable");
                     if (proposed.b("panic_enabled") && !hooks.optBoolean("panic")) throw new IllegalStateException("hook_unavailable");
+                    if (proposed.b("power_menu_enabled") && !hooks.optBoolean("power_menu")) throw new IllegalStateException("hook_unavailable");
                     for (String kind : new String[]{"fingerprint", "face"})
                         if (proposed.b("fail_enabled") && Policy.biometricAccepted(proposed, kind) && !hooks.optBoolean(kind))
                             throw new IllegalStateException("hook_unavailable");

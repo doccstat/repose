@@ -27,8 +27,8 @@ public final class Controls extends TileService {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
     static boolean timers(JSONObject config) { return config.optBoolean("timed_enabled") || config.optBoolean("window_enabled"); }
-    static boolean security(JSONObject config) {
-        return config.optBoolean("fail_enabled") || config.optBoolean("panic_enabled") || !config.optString("sms_mode", "off").equals("off") || !config.optString("inbox_mode", "off").equals("off");
+    static boolean untimed(JSONObject config) {
+        return config.optBoolean("power_menu_enabled") || config.optBoolean("fail_enabled") || config.optBoolean("panic_enabled") || !config.optString("sms_mode", "off").equals("off") || !config.optString("inbox_mode", "off").equals("off");
     }
     static String summary(Context context, JSONObject status) {
         JSONObject config = status.optJSONObject("config");
@@ -37,14 +37,14 @@ public final class Controls extends TileService {
             int id = context.getResources().getIdentifier("state_" + action, "string", context.getPackageName());
             return context.getString(id == 0 ? R.string.state_failed : id);
         }
-        return context.getString(!timers(config) && !security(config) ? R.string.protection_off
-            : timers(config) && !security(config) && status.optBoolean("snoozed") ? R.string.snoozed
-            : timers(config) && !security(config) && !status.optBoolean("armed") ? R.string.waiting_unlock : R.string.protection_on);
+        return context.getString(!timers(config) && !untimed(config) ? R.string.protection_off
+            : timers(config) && !untimed(config) && status.optBoolean("snoozed") ? R.string.snoozed
+            : timers(config) && !untimed(config) && !status.optBoolean("armed") ? R.string.waiting_unlock : R.string.protection_on);
     }
     static void notification(Context context, JSONObject status) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         JSONObject config = status.optJSONObject("config");
-        if (!timers(config) && !security(config) && status.optString("action", "idle").equals("idle")) { manager.cancel(1); return; }
+        if (!timers(config) && !untimed(config) && status.optString("action", "idle").equals("idle")) { manager.cancel(1); return; }
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         manager.createNotificationChannel(new NotificationChannel("controls", context.getString(R.string.controls), NotificationManager.IMPORTANCE_LOW));
         Notification.Builder notification = new Notification.Builder(context, "controls")

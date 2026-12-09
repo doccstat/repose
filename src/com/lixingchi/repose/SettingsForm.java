@@ -259,7 +259,8 @@ final class SettingsForm {
         if (running) requirements.addView(activity.label(activity.getString(R.string.error_action_running)));
         if (activity.save != null) activity.save.setEnabled(activity.status != null && !running && !activity.busy);
         JSONObject hooks = activity.status == null || activity.status.optJSONObject("hooks") == null ? new JSONObject() : activity.status.optJSONObject("hooks");
-        boolean hook = state.group.equals("device") && !s("unlock_scope").equals("any") && !hooks.optBoolean("credential")
+        boolean hook = state.group.equals("device") && (!s("unlock_scope").equals("any") && !hooks.optBoolean("credential")
+                || state.draft.optBoolean("power_menu_enabled") && !hooks.optBoolean("power_menu"))
             || state.group.equals("panic") && state.draft.optBoolean("panic_enabled") && (!hooks.optBoolean("credential") || !hooks.optBoolean("panic"))
             || state.group.equals("failures") && state.draft.optBoolean("fail_enabled") &&
                (s("fail_source").equals("hook") && !hooks.optBoolean("credential") || !s("fail_biometrics").equals("none") &&

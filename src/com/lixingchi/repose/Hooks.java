@@ -68,7 +68,7 @@ public final class Hooks implements IXposedHookLoadPackage {
             }
         }
         capabilities.put("credential", credential).put("panic", panic);
-        capabilities.put("fingerprint", false).put("face", false);
+        capabilities.put("fingerprint", false).put("face", false).put("power_menu", installPowerMenu(p.classLoader));
         installBiometrics(p.classLoader);
         // Reannounce after engine/module service replay; no user-authentication event is synthesized.
         ScheduledExecutorService health = Executors.newSingleThreadScheduledExecutor();
@@ -81,6 +81,35 @@ public final class Hooks implements IXposedHookLoadPackage {
             }
             catch (Exception ignored) { }
         }, 0, 30, TimeUnit.SECONDS);
+    }
+    private boolean installPowerMenu(ClassLoader loader) {
+        XC_MethodHook.Unhook first = null;
+        try {
+            Class<?> proxy = Class.forName("com.android.internal.statusbar.IStatusBarService$Stub$Proxy", false, loader);
+            Method reboot = proxy.getDeclaredMethod("reboot", boolean.class), shutdown = proxy.getDeclaredMethod("shutdown");
+            if (reboot.getReturnType() != void.class || shutdown.getReturnType() != void.class) return false;
+            reboot.setAccessible(true); shutdown.setAccessible(true);
+            PowerMenu menu = new PowerMenu(Executors.newSingleThreadExecutor(), action -> {
+                try { return Wire.powerMenu(action); }
+                catch (Exception failed) { XposedBridge.log("Repose: power_menu_no_reply"); return false; }
+            });
+            XC_MethodHook hook = new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void beforeHookedMethod(MethodHookParam call) {
+                    Method method = reboot.equals(call.method) ? reboot : shutdown;
+                    Object receiver = call.thisObject;
+                    Object[] args = call.args == null ? null : call.args.clone();
+                    if (menu.intercept(method == reboot && (boolean)args[0], method.getName(), () -> {
+                        // Re-enter the proxy on the worker so other hooks and Android's original checks still run.
+                        try { method.invoke(receiver, args); }
+                        catch (ReflectiveOperationException failed) { XposedBridge.log("Repose: power_menu_dispatch_failed"); }
+                    })) call.setResult(null);
+                }
+            };
+            first = XposedBridge.hookMethod(reboot, hook);
+            if (first != null && XposedBridge.hookMethod(shutdown, hook) != null) return true;
+        } catch (Throwable unsupported) { /* No partial power-menu capability. */ }
+        if (first != null) first.unhook();
+        return false;
     }
     static Object credentialFailure(Class<?> result) throws ReflectiveOperationException {
         return result == boolean.class ? false : result.getMethod("fromError").invoke(null);

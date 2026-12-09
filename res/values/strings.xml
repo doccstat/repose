@@ -16,6 +16,7 @@
     <string name="state_idle">Ready</string>
     <string name="state_running">Pausing profile</string>
     <string name="state_reboot_requested">Full reboot requested</string>
+    <string name="state_shutdown_requested">Power off requested</string>
     <string name="state_failed">Action needs attention</string>
     <string name="controls">Protection controls</string>
     <string name="snooze">Snooze timed rules</string>
@@ -40,6 +41,7 @@
     <string name="f_user">Monitored user</string>
     <string name="f_unlock_scope">Qualifying unlocks</string>
     <string name="f_profile">Work profile to pause</string>
+    <string name="f_power_menu_enabled">Pause before Restart or Power off in the power menu</string>
     <string name="f_profile_failure">If pausing fails</string>
     <string name="f_timed_enabled">Enable always-on timer</string>
     <string name="f_timed_minutes">Time without an unlock</string>
@@ -81,7 +83,7 @@
     <string name="choice_unlock_scope_authenticated">Credential or biometric (hook required)</string>
     <string name="choice_unlock_scope_credential">Credential only (hook required)</string>
     <string name="choice_profile_failure_abort">Abort and report the failure</string>
-    <string name="choice_profile_failure_reboot">Reboot even if pausing fails</string>
+    <string name="choice_profile_failure_reboot">Continue with the requested action</string>
     <string name="choice_fail_source_admin">Device admin</string>
     <string name="choice_fail_source_hook">System UI hook</string>
     <string name="choice_fail_biometrics_none">None</string>
@@ -135,6 +137,7 @@
     <string name="reboot_action">Action</string>
     <string name="reboot_only">Full device reboot</string>
     <string name="pause_then_reboot">Pause %1$s, then fully reboot</string>
+    <string name="pause_power_menu">Pause %1$s before restart or power off</string>
     <string name="timers">Timers</string>
     <string name="security_triggers">Security triggers</string>
     <string name="app_settings">App</string>
@@ -149,6 +152,7 @@
     <string name="capability_panic">Panic credential detection</string>
     <string name="capability_fingerprint">Fingerprint monitoring</string>
     <string name="capability_face">Face monitoring</string>
+    <string name="capability_power_menu">Power menu restart and power off</string>
     <string name="notifications">Notification controls</string>
     <string name="allowed">Allowed</string>
     <string name="not_allowed">Not allowed</string>
@@ -163,7 +167,7 @@
     <string name="discard">Discard</string>
     <string name="keep_editing">Keep editing</string>
     <string name="how_it_works">How it works</string>
-    <string name="device_help">Every trigger fully reboots the device into Before First Unlock (BFU). If selected, the work profile is paused first. A full reboot removes temporary root; enforcement resumes when root and the module service are restored.</string>
+    <string name="device_help">Automatic rules fully reboot the device into Before First Unlock (BFU). The power menu option pauses the selected work profile before Android performs your chosen action. Both use the same pause-failure setting. A full reboot removes temporary root; enforcement resumes when root and the module service are restored.</string>
     <string name="timer_description">Counts time since your last unlock, including sleep.</string>
     <string name="failures_description">Active at all times, including during snooze.</string>
     <string name="panic_description">Use a separate PIN or password, not your normal screen-lock credential.</string>
