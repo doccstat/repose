@@ -85,10 +85,10 @@ public final class Hooks implements IXposedHookLoadPackage {
     private boolean installPowerMenu(ClassLoader loader) {
         XC_MethodHook.Unhook first = null;
         try {
-            Class<?> proxy = Class.forName("com.android.internal.statusbar.IStatusBarService$Stub$Proxy", false, loader);
-            Method reboot = proxy.getDeclaredMethod("reboot", boolean.class), shutdown = proxy.getDeclaredMethod("shutdown");
+            Class<?> proxy = XposedHelpers.findClass("com.android.internal.statusbar.IStatusBarService$Stub$Proxy", loader);
+            Method reboot = XposedHelpers.findMethodExact(proxy, "reboot", boolean.class);
+            Method shutdown = XposedHelpers.findMethodExact(proxy, "shutdown");
             if (reboot.getReturnType() != void.class || shutdown.getReturnType() != void.class) return false;
-            reboot.setAccessible(true); shutdown.setAccessible(true);
             PowerMenu menu = new PowerMenu(Executors.newSingleThreadExecutor(), action -> {
                 try { return Wire.powerMenu(action); }
                 catch (Exception failed) { XposedBridge.log("Repose: power_menu_no_reply"); return false; }
