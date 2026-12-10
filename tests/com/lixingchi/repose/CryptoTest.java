@@ -60,8 +60,10 @@ public class CryptoTest {
         h.pauseFails = true;
         long now = h.wall().getEpochSecond(); String command = command(key, "phone", now, now + 300, "0123456789abcdef0123456789abcdef");
         assertTrue(h.engine.remote("sms", command)); h.execute(); assertEquals(0, h.reboots);
-        h.engine.acknowledge(); h.restart("boot-a");
+        h.restart("boot-a");
         try { h.engine.remote("sms", command); fail(); } catch (IllegalArgumentException expected) { }
-        assertTrue(h.actions.isEmpty());
+        assertTrue(h.actions.isEmpty()); h.pauseFails = false;
+        assertTrue(h.engine.remote("sms", command(key, "phone", now, now + 300, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")));
+        h.execute(); assertEquals(1, h.reboots);
     }
 }

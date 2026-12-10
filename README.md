@@ -54,8 +54,10 @@ the earlier offset.
 
 **Snooze** affects both timers. **Skip** affects only the current or next scheduled
 window. Failed-unlock and panic triggers bypass both. Profile-pause failure can
-abort the flow or continue to reboot, as selected. A failed/incomplete action is
-latched until acknowledged; acknowledgment can immediately rearm an overdue timer.
+abort that attempt or continue to reboot, as selected. A failed attempt does not
+disable protection: new triggers work immediately. The same expired timer is
+not repeated on each check or when the service restarts; a new qualifying unlock
+or the next scheduled window creates a new timer opportunity.
 
 Panic credentials must differ from the real credential and fit the lock-screen
 input form: at least four PIN digits or printable-ASCII password characters.

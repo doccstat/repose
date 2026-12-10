@@ -35,6 +35,35 @@ public class AndroidContractsTest {
         try { trust.getMethod("isDeviceLocked", int.class, int.class); }
         catch (NoSuchMethodException old) { trust.getMethod("isDeviceLocked", int.class); }
     }
+    @Implements(value = de.robv.android.xposed.XposedBridge.class, isInAndroidSdk = false)
+    public static class OriginalBridge {
+        static int calls;
+        @Implementation protected static Object invokeOriginalMethod(java.lang.reflect.Member member, Object receiver, Object[] args) throws Exception {
+            calls++; java.lang.reflect.Method method = (java.lang.reflect.Method)member;
+            method.setAccessible(true); return method.invoke(receiver, args);
+        }
+    }
+    @Test @Config(shadows = OriginalBridge.class) public void permittedMenuCallsReachTheSelectedAndroidBinderTransactionOnce() throws Exception {
+        String api = "com.android.internal.statusbar.IStatusBarService";
+        Class<?> stub = Class.forName(api + "$Stub");
+        for (String action : new String[]{"reboot", "shutdown"}) {
+            var field = stub.getDeclaredField("TRANSACTION_" + action); field.setAccessible(true);
+            int code = field.getInt(null); int[] transactions = {0};
+            android.os.Binder binder = new android.os.Binder() {
+                @Override protected boolean onTransact(int actual, android.os.Parcel data, android.os.Parcel reply, int flags) {
+                    assertEquals(code, actual); data.enforceInterface(api);
+                    if (action.equals("reboot")) assertFalse(data.readBoolean());
+                    transactions[0]++; if (reply != null) reply.writeNoException(); return true;
+                }
+            };
+            Object proxy = stub.getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+            var method = action.equals("reboot") ? proxy.getClass().getDeclaredMethod(action, boolean.class) : proxy.getClass().getDeclaredMethod(action);
+            OriginalBridge.calls = 0;
+            PowerMenu menu = new PowerMenu(Runnable::run, op -> true, (op, failure) -> assertNull(failure));
+            assertTrue(menu.intercept(method, proxy, action.equals("reboot") ? new Object[]{false} : null));
+            assertEquals(1, OriginalBridge.calls); assertEquals(1, transactions[0]);
+        }
+    }
     @Test public void panicReturnsARejectedCredentialWithNoAuthenticationToken() throws Exception {
         assertEquals(false, Hooks.credentialFailure(boolean.class));
         Class<?> response = Class.forName("com.android.internal.widget.VerifyCredentialResponse");

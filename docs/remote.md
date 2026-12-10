@@ -41,7 +41,7 @@ The engine validates the device, signature, issuance, expiry and lifetime. It
 persists the nonce **before** invoking the executor, including when pausing fails.
 Replays stay rejected across full boots and framework/module restarts. A backwards
 wall-clock jump relative to the last accepted command fails closed until clock
-recovery. Generate a fresh command after an acknowledged failed action.
+recovery. To retry a failed action, send a fresh signed command.
 
 ## HTTPS inbox / LastSignal adapter
 

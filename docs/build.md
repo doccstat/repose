@@ -135,7 +135,10 @@ For the power-menu rule, confirm **Power menu restart and power off** is availab
 Enable the rule with an active work profile. Open and dismiss the menu: the
 profile must stay on. Test Restart and Power off separately. Check `profile_paused`
 before `power_menu_reboot_requested` or `power_menu_shutdown_requested` in exported diagnostics, the
-actual device outcome and that the profile stays paused at the next boot. Repeat
+actual device outcome and that the profile stays paused at the next boot. A
+`*_requested` event is the engine permit, not proof of a reboot. System UI records
+`*_dispatched` if the original Binder call returns before the engine stops, or
+`*_dispatch_failed` if it throws. One press must not repeat the pause/permit pair. Repeat
 with the profile already paused and with a denied pause under each failure choice.
 With the rule off, ordinary menu presses must not pause the profile. The safe-mode
 confirmation and framework-only restart are not ordinary power-menu requests.
@@ -155,7 +158,7 @@ are intentional reboot-class tests, not part of the host build command.
 
 The module keeps root-only state under `/data/adb/repose/`, separate from APK
 preferences. Atomic writes preserve policy, kernel-boot identity, elapsed deadlines,
-failure counters, action latches and the signed-command replay ledger. One file
+failure counters, attempted timer occurrences and the signed-command replay ledger. One file
 lock owns the engine. A dead framework Binder requests a clean engine restart;
 service-stage replay cannot create another policy engine.
 

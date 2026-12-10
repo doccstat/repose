@@ -18,21 +18,18 @@ public class PolicyTest {
     }
     @Test public void elapsedIncludesSuspendAndIgnoresWallChanges() throws Exception {
         Settings c = settings("timed_enabled", true, "timed_minutes", 3);
-        assertEquals("", Policy.due(c, 100, 180099, Instant.EPOCH, true, 0, 0));
-        assertEquals("timed", Policy.due(c, 100, 180100, Instant.ofEpochSecond(-5000), true, 0, 0));
-        assertEquals(180100, Policy.next(c, 100, 1000, Instant.EPOCH, true, 0, 0));
+        assertEquals(180100, Policy.next("timed", c, 100, 180099, Instant.EPOCH, true, 0, 0, ""));
+        assertEquals(180100, Policy.next("timed", c, 100, 180100, Instant.ofEpochSecond(-5000), true, 0, 0, ""));
     }
     @Test public void noUnlockMeansNoDeadline() throws Exception {
         Settings c = settings("timed_enabled", true);
-        assertEquals("", Policy.due(c, -1, 99999999, Instant.EPOCH, true, 0, 0));
-        assertEquals(Long.MAX_VALUE, Policy.next(c, -1, 9999, Instant.EPOCH, true, 0, 0));
+        assertEquals(Long.MAX_VALUE, Policy.next("timed", c, -1, 99999999, Instant.EPOCH, true, 0, 0, ""));
     }
     @Test public void unlockedDeferralIsExplicit() throws Exception {
         Settings c = settings("timed_enabled", true, "timed_minutes", 1);
-        assertEquals("", Policy.due(c, 0, 60000, Instant.EPOCH, false, 0, 0));
-        assertEquals(Long.MAX_VALUE, Policy.next(c, 0, 60000, Instant.EPOCH, false, 0, 0));
+        assertEquals(Long.MAX_VALUE, Policy.next("timed", c, 0, 60000, Instant.EPOCH, false, 0, 0, ""));
         c = settings("timed_enabled", true, "timed_minutes", 1, "timed_wait_locked", false);
-        assertEquals("timed", Policy.due(c, 0, 60000, Instant.EPOCH, false, 0, 0));
+        assertEquals(60000, Policy.next("timed", c, 0, 60000, Instant.EPOCH, false, 0, 0, ""));
     }
     @Test public void overnightWindowUsesStartDay() throws Exception {
         Settings c = settings("timezone", "UTC", "window_start", "22:00", "window_end", "06:00", "window_days", "1");
@@ -58,13 +55,14 @@ public class PolicyTest {
     @Test public void snoozeBothButSkipWindowOnly() throws Exception {
         Settings c = settings("timed_enabled", true, "timed_minutes", 1, "window_enabled", true, "window_minutes", 1, "timezone", "UTC");
         Instant wall = Instant.parse("2026-11-16T03:00:00Z");
-        assertEquals("", Policy.due(c, 0, 60000, wall, true, 60001, 0));
-        assertEquals("timed", Policy.due(c, 0, 60000, wall, true, 0, 60001));
+        for (String rule : new String[]{"timed", "window"}) assertEquals(60001, Policy.next(rule, c, 0, 60000, wall, true, 60001, 0, ""));
+        assertEquals(60000, Policy.next("timed", c, 0, 60000, wall, true, 0, 60001, ""));
+        assertEquals(60001, Policy.next("window", c, 0, 60000, wall, true, 0, 60001, ""));
     }
     @Test public void nextDeadlineWaitsForWindow() throws Exception {
         Settings c = settings("window_enabled", true, "window_minutes", 1, "timezone", "UTC", "window_start", "22:00", "window_end", "06:00");
         Instant wall = Instant.parse("2026-11-16T21:00:00Z");
-        assertEquals(3600000 + 100000, Policy.next(c, 0, 100000, wall, true, 0, 0));
+        assertEquals(3600000 + 100000, Policy.next("window", c, 0, 100000, wall, true, 0, 0, ""));
     }
     @Test public void authenticationScopesAreDistinct() {
         assertTrue(Policy.unlockAccepted("any", "trust"));

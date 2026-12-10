@@ -92,17 +92,10 @@ public final class Hooks implements IXposedHookLoadPackage {
             PowerMenu menu = new PowerMenu(Executors.newSingleThreadExecutor(), action -> {
                 try { return Wire.powerMenu(action); }
                 catch (Exception failed) { XposedBridge.log("Repose: power_menu_no_reply"); return false; }
-            });
+            }, Hooks::powerMenuResult);
             XC_MethodHook hook = new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                 @Override protected void beforeHookedMethod(MethodHookParam call) {
-                    Method method = reboot.equals(call.method) ? reboot : shutdown;
-                    Object receiver = call.thisObject;
-                    Object[] args = call.args == null ? null : call.args.clone();
-                    if (menu.intercept(method == reboot && (boolean)args[0], method.getName(), () -> {
-                        // Re-enter the proxy on the worker so other hooks and Android's original checks still run.
-                        try { method.invoke(receiver, args); }
-                        catch (ReflectiveOperationException failed) { XposedBridge.log("Repose: power_menu_dispatch_failed"); }
-                    })) call.setResult(null);
+                    if (menu.intercept((Method)call.method, call.thisObject, call.args)) call.setResult(null);
                 }
             };
             first = XposedBridge.hookMethod(reboot, hook);
@@ -110,6 +103,14 @@ public final class Hooks implements IXposedHookLoadPackage {
         } catch (Throwable unsupported) { /* No partial power-menu capability. */ }
         if (first != null) first.unhook();
         return false;
+    }
+    private static void powerMenuResult(String action, Throwable error) {
+        if (error != null) {
+            Throwable cause = error instanceof InvocationTargetException && error.getCause() != null ? error.getCause() : error;
+            XposedBridge.log("Repose: power_menu_" + action + "_dispatch_failed_" + cause.getClass().getSimpleName());
+        }
+        try { Wire.call(new JSONObject().put("op", "power_menu_result").put("action", action).put("sent", error == null)); }
+        catch (Exception unavailable) { /* Shutdown can stop the engine before the receipt arrives. */ }
     }
     static Object credentialFailure(Class<?> result) throws ReflectiveOperationException {
         return result == boolean.class ? false : result.getMethod("fromError").invoke(null);

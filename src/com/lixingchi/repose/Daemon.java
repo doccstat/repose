@@ -78,8 +78,14 @@ public final class Daemon {
             if (!root && !hook(uid) && !app(uid)) throw new SecurityException("forbidden");
             return new JSONObject().put("ok", true).put("boot", boot);
         }
-        if (op.equals("hook") || op.equals("panic") || op.equals("capabilities") || op.equals("power_menu")) {
+        if (op.equals("hook") || op.equals("panic") || op.equals("capabilities") || op.equals("power_menu") || op.equals("power_menu_result")) {
             if (!root && !hook(uid)) throw new SecurityException("forbidden");
+            if (op.equals("power_menu_result")) {
+                String action = request.getString("action");
+                if (!action.equals("reboot") && !action.equals("shutdown")) throw new IllegalArgumentException("invalid_power_action");
+                engine.note("power_menu_" + action + (request.getBoolean("sent") ? "_dispatched" : "_dispatch_failed"));
+                return new JSONObject().put("ok", true);
+            }
             if (op.equals("power_menu")) {
                 boolean proceed = engine.powerMenu(request.getString("action")).get(35, TimeUnit.SECONDS);
                 return new JSONObject().put("ok", true).put("proceed", proceed);
@@ -127,7 +133,6 @@ public final class Daemon {
                 case "snooze": requireUnlocked(uid); engine.snooze(request.getInt("minutes")); break;
                 case "skip": requireUnlocked(uid); engine.skip(); break;
                 case "resume": requireUnlocked(uid); engine.resume(); break;
-                case "acknowledge": requireUnlocked(uid); engine.acknowledge(); break;
                 case "admin":
                     long serial = request.getLong("serial");
                     JSONArray users = device.inventory();

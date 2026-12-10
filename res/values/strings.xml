@@ -15,16 +15,12 @@
     <string name="skipped">Scheduled window skipped</string>
     <string name="state_idle">Ready</string>
     <string name="state_running">Pausing profile</string>
-    <string name="state_reboot_requested">Full reboot requested</string>
-    <string name="state_shutdown_requested">Power off requested</string>
-    <string name="state_failed">Action needs attention</string>
+    <string name="state_failed">Last action failed</string>
     <string name="controls">Protection controls</string>
     <string name="snooze">Snooze timed rules</string>
     <string name="skip">Skip scheduled window</string>
     <string name="resume">Resume timed rules</string>
-    <string name="acknowledge">Acknowledge and rearm</string>
     <string name="skip_confirmation">Skip the current scheduled window, or the next window if outside one? The always-on timer and security triggers remain active.</string>
-    <string name="acknowledge_confirmation">Clear the action latch and failure counter, then rearm? An overdue timer can immediately trigger again.</string>
     <string name="device_admin">Allow credential-failure monitoring</string>
     <string name="permissions">Permissions</string>
     <string name="exported">Diagnostics exported</string>

@@ -34,28 +34,20 @@ public final class Policy {
         if (contains(c, day.minusDays(1), wall)) return ending(c, day.minusDays(1));
         return ending(c, nextOpening(c, wall).atZone(c.zone()).toLocalDate());
     }
-    public static String due(Settings c, long lastUnlock, long elapsed, Instant wall,
-                             boolean locked, long snooze, long skip) {
-        if (lastUnlock < 0 || elapsed < lastUnlock || elapsed < snooze) return "";
-        long age = elapsed - lastUnlock;
-        if (c.b("timed_enabled") && age >= c.n("timed_minutes") * 60000L
-                && (!c.b("timed_wait_locked") || locked)) return "timed";
-        if (c.b("window_enabled") && age >= c.n("window_minutes") * 60000L
-                && elapsed >= skip && inWindow(c, wall) && (!c.b("window_wait_locked") || locked)) return "window";
-        return "";
+    static String occurrence(String rule, Settings c, long last, Instant wall) {
+        String deadline = last + ":" + c.n(rule + "_minutes");
+        return rule.equals("timed") ? deadline : deadline + ":" + skipThrough(c, wall).toEpochMilli();
     }
-    public static long next(Settings c, long last, long elapsed, Instant wall, boolean locked, long snooze, long skip) {
-        if (last < 0) return Long.MAX_VALUE;
-        long result = Long.MAX_VALUE;
-        if (c.b("timed_enabled") && (!c.b("timed_wait_locked") || locked))
-            result = Math.max(Math.max(last + c.n("timed_minutes") * 60000L, snooze), elapsed);
-        if (c.b("window_enabled") && (!c.b("window_wait_locked") || locked)) {
-            long candidate = Math.max(Math.max(last + c.n("window_minutes") * 60000L, snooze), Math.max(skip, elapsed));
-            Instant target = wall.plusMillis(candidate - elapsed);
-            if (!inWindow(c, target)) candidate += Duration.between(target, nextOpening(c, target)).toMillis();
-            result = Math.min(result, candidate);
-        }
-        return result;
+    static long next(String rule, Settings c, long last, long elapsed, Instant wall, boolean locked,
+                     long snooze, long skip, String attempted) {
+        if (last < 0 || !c.b(rule + "_enabled") || c.b(rule + "_wait_locked") && !locked) return Long.MAX_VALUE;
+        long candidate = Math.max(elapsed, Math.max(last + c.n(rule + "_minutes") * 60000L, snooze));
+        if (rule.equals("timed")) return occurrence(rule, c, last, wall).equals(attempted) ? Long.MAX_VALUE : candidate;
+        candidate = Math.max(candidate, skip);
+        Instant target = wall.plusMillis(candidate - elapsed);
+        if (!inWindow(c, target)) target = nextOpening(c, target);
+        if (occurrence(rule, c, last, target).equals(attempted)) target = nextOpening(c, target);
+        return elapsed + (target.toEpochMilli() - wall.toEpochMilli());
     }
     public static boolean unlockAccepted(String scope, String authentication) {
         return scope.equals("any") || authentication.equals("credential")

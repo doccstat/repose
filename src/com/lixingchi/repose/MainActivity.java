@@ -300,12 +300,12 @@ public final class MainActivity extends AppCompatActivity {
         boolean timed = Controls.timers(c), untimed = Controls.untimed(c);
         String action = status.optString("action", "idle");
         heading(body, Controls.summary(this, status));
-        if (!timed && !untimed && action.equals("idle")) body.addView(label(getString(R.string.choose_rule)));
+        if (!timed && !untimed && !action.equals("running")) body.addView(label(getString(R.string.choose_rule)));
         if (untimed && timed && !status.optBoolean("armed")) body.addView(label(getString(R.string.timer_waiting_unlock)));
         if (status.optBoolean("snoozed") && untimed) body.addView(label(getString(R.string.snoozed)));
         if (status.optBoolean("skipped")) body.addView(label(getString(R.string.skipped)));
-        if (action.equals("failed") || action.equals("reboot_requested") || action.equals("shutdown_requested")) button(body, R.string.acknowledge, true, () -> confirmControl("acknowledge", R.string.acknowledge_confirmation, R.string.acknowledge));
-        if (timed && action.equals("idle")) {
+        if (action.equals("failed")) body.addView(label(getString(R.string.state_failed)));
+        if (timed && !action.equals("running")) {
             if (status.optBoolean("snoozed") || status.optBoolean("skipped")) button(body, R.string.resume, false, () -> confirmControl("resume", R.string.resume_confirmation, R.string.resume));
             else button(body, R.string.snooze, false, this::snooze);
             if (c.optBoolean("window_enabled") && !status.optBoolean("skipped")) button(body, R.string.skip, false, () -> confirmControl("skip", R.string.skip_confirmation, R.string.skip));

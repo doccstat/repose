@@ -25,6 +25,7 @@ public final class Engine {
     JSONObject state;
     volatile Settings config;
     long generation;
+    private static final String[] TIMERS = {"timed", "window"};
     private CompletableFuture<Boolean> activeAction;
     public Engine(JSONObject saved, String boot, Store store, Device device, Executor executor) throws Exception {
         this.store = store; this.device = device; this.executor = executor;
@@ -32,14 +33,34 @@ public final class Engine {
         config = new Settings(state.optJSONObject("config") == null ? new JSONObject() : state.getJSONObject("config"));
         if (!boot.equals(state.optString("boot"))) {
             state.put("boot", boot).put("afu", false).put("last_unlock", -1).put("snooze", 0).put("skip", 0)
-                .put("auth_at", -1).put("presence_at", -1).put("action", "idle").put("events", new JSONObject()).put("admin_counter", -1);
+                .put("action", "idle").put("timer_attempts", new JSONObject()).put("events", new JSONObject()).put("admin_counter", -1);
             if (config.b("fail_boot_reset")) state.put("failures", 0);
+        } else if (!state.has("timer_attempts")) {
+            state.put("timer_attempts", new JSONObject());
+            migrateTimerAttempt();
         }
-        // A dead worker cannot finish a pause. Keep the latch, but let the user acknowledge or retry.
-        if (state.optString("action").equals("running")) state.put("action", "failed");
         // Pending authentication evidence cannot attest a dismissal after framework restoration.
         state.put("auth_at", -1).put("presence_at", -1);
-        commit();
+        if (state.optString("action").equals("running")) { state.put("action", "failed"); note("action_interrupted"); }
+        else commit();
+    }
+    private void migrateTimerAttempt() throws Exception {
+        String rule = state.optString("trigger"), action = state.optString("action", "idle");
+        long last = state.optLong("last_unlock", -1);
+        if (action.equals("idle") || !timed(rule) || last < 0) return;
+        Instant at = device.wall();
+        // 1.1.0 recorded the outcome time in its log, not the particular timer/window it attempted.
+        JSONArray log = state.optJSONArray("log");
+        if (!action.equals("running") && log != null) for (int i = log.length() - 1; i >= 0; i--) {
+            String line = log.optString(i);
+            if (line.endsWith(" unlock_observed") || line.endsWith(" settings_saved")) return;
+            int split = line.indexOf(' ');
+            if (split > 0 && (line.endsWith(" reboot_requested") || line.startsWith("action_failed_", split + 1))) {
+                at = Instant.parse(line.substring(0, split)); break;
+            }
+        }
+        if (rule.equals("timed") || Policy.inWindow(config, at))
+            state.getJSONObject("timer_attempts").put(rule, Policy.occurrence(rule, config, last, at));
     }
     private void commit() throws Exception { store.write(state); }
     public synchronized void note(String code) throws Exception {
@@ -84,6 +105,7 @@ public final class Engine {
         if (!candidate.s("failure_user").equals(config.s("failure_user")) || !candidate.s("fail_source").equals(config.s("fail_source"))
                 || !candidate.s("fail_biometrics").equals(config.s("fail_biometrics")) || !candidate.b("fail_enabled"))
             next.put("failures", 0).put("admin_counter", -1);
+        for (String rule : TIMERS) if (!candidate.b(rule + "_enabled")) next.getJSONObject("timer_attempts").remove(rule);
         next.put("config", candidate.json()).put("secrets", secrets);
         store.write(next);
         state = next; config = candidate; generation++;
@@ -149,10 +171,6 @@ public final class Engine {
     public synchronized void resume() throws Exception {
         state.put("snooze", 0).put("skip", 0); generation++; note("resumed");
     }
-    public synchronized void acknowledge() throws Exception {
-        if (state.optString("action").equals("running")) throw new IllegalStateException("action_running");
-        state.put("action", "idle").put("failures", 0).put("admin_counter", -1); generation++; note("acknowledged");
-    }
     public synchronized boolean panic(String value, int user, String type) throws Exception {
         if (!config.b("panic_enabled") || user != Settings.identity(config.s("user"))[0] || !type.equals(config.s("panic_type"))
                 || !device.locked(config.s("user"))) return false;
@@ -179,60 +197,70 @@ public final class Engine {
         if (device.bfu()) return true;
         state.put("afu", true); commit(); return false;
     }
-    private synchronized String due() throws Exception {
-        if (bfu()) return "";
-        return Policy.due(config, state.optLong("last_unlock", -1), device.elapsed(), device.wall(), device.locked(config.s("user")),
-                state.optLong("snooze"), state.optLong("skip"));
+    private long nextTimer(String rule, long now, Instant wall, boolean locked, String attempted) {
+        return Policy.next(rule, config, state.optLong("last_unlock", -1), now, wall, locked,
+                state.optLong("snooze"), state.optLong("skip"), attempted);
     }
+    private String occurrence(String rule, Instant wall) { return Policy.occurrence(rule, config, state.optLong("last_unlock", -1), wall); }
     public synchronized long tick() throws Exception {
-        if (!state.optString("action", "idle").equals("idle") || bfu()) return Long.MAX_VALUE;
-        String trigger = due();
-        if (!trigger.isEmpty()) { request(trigger); return Long.MAX_VALUE; }
-        return Policy.next(config, state.optLong("last_unlock", -1), device.elapsed(), device.wall(), device.locked(config.s("user")),
-                state.optLong("snooze"), state.optLong("skip"));
+        if (activeAction != null || bfu() || state.optLong("last_unlock", -1) < 0) return Long.MAX_VALUE;
+        long now = device.elapsed(), next = Long.MAX_VALUE; Instant wall = device.wall();
+        boolean locked = device.locked(config.s("user"));
+        for (String rule : TIMERS) {
+            long at = nextTimer(rule, now, wall, locked, state.getJSONObject("timer_attempts").optString(rule));
+            if (at <= now) { start(rule, occurrence(rule, wall)); return Long.MAX_VALUE; }
+            next = Math.min(next, at);
+        }
+        return next;
     }
     private synchronized void request(String trigger) throws Exception {
-        String action = state.optString("action", "idle");
-        if (action.equals("running") && !timed(trigger) && timed(state.optString("trigger"))) {
-            state.put("trigger", trigger); note("security_trigger_priority"); return;
+        if (activeAction != null) {
+            if (state.optString("action").equals("running") && timed(state.optString("trigger"))) {
+                state.put("trigger", trigger); note("security_trigger_priority");
+            }
+            return;
         }
-        if (!action.equals("idle")) return;
-        // Already BFU: never create an automatic reboot loop before the first storage unlock.
         if (bfu()) { note("already_bfu"); return; }
-        start(trigger);
+        start(trigger, null);
     }
     public synchronized CompletableFuture<Boolean> powerMenu(String operation) throws Exception {
         if (!operation.equals("reboot") && !operation.equals("shutdown")) throw new IllegalArgumentException("invalid_power_action");
         if (!config.b("power_menu_enabled")) return CompletableFuture.completedFuture(true);
         String trigger = "power_menu_" + operation;
-        // An explicit press can retry an old latch, even before first unlock. Never replay it on startup.
-        if (activeAction == null) return start(trigger);
+        if (activeAction == null) return start(trigger, null);
         if (state.optString("action").equals("running") && timed(state.optString("trigger"))) {
             // Adopt a timer's pause, not a committed security reboot.
-            begin(trigger); return activeAction;
+            begin(trigger, null); return activeAction;
         }
         return CompletableFuture.completedFuture(false);
     }
-    private void begin(String trigger) throws Exception {
+    private void begin(String trigger, String occurrence) throws Exception {
         JSONObject next = new JSONObject(state.toString()).put("action", "running").put("trigger", trigger);
+        if (occurrence != null) next.getJSONObject("timer_attempts").put(trigger, occurrence);
         store.write(next); state = next;
     }
-    private CompletableFuture<Boolean> start(String trigger) throws Exception {
-        begin(trigger);
+    private CompletableFuture<Boolean> start(String trigger, String occurrence) throws Exception {
+        begin(trigger, occurrence);
         final long revision = generation;
         final Settings selected = config;
         CompletableFuture<Boolean> permit = new CompletableFuture<>();
         activeAction = permit;
-        executor.execute(() -> execute(trigger, revision, selected, permit));
+        try { executor.execute(() -> execute(trigger, revision, selected, permit)); }
+        catch (java.util.concurrent.RejectedExecutionException rejected) {
+            activeAction = null; state.put("action", "failed"); note("action_not_queued"); throw rejected;
+        }
         return permit;
     }
     private static boolean timed(String trigger) { return trigger.equals("timed") || trigger.equals("window"); }
     private boolean eligible(String trigger, long revision) throws Exception {
         synchronized (this) {
             String effective = state.optString("trigger", trigger);
-            boolean valid = !timed(effective) || generation == revision && effective.equals(due());
-            if (!valid) { state.put("action", "idle"); note("action_cancelled"); }
-            return valid;
+            if (!timed(effective)) return true;
+            long now = device.elapsed(); Instant wall = device.wall();
+            if (generation == revision && !bfu() && nextTimer(effective, now, wall, device.locked(config.s("user")), "") <= now
+                    && occurrence(effective, wall).equals(state.getJSONObject("timer_attempts").optString(effective))) return true;
+            state.getJSONObject("timer_attempts").remove(effective);
+            state.put("action", "idle"); note("action_cancelled"); return false;
         }
     }
     private void execute(String trigger, long revision, Settings selected, CompletableFuture<Boolean> permit) {
@@ -249,6 +277,10 @@ public final class Engine {
                 if (!eligible(trigger, revision)) return;
                 String effective = state.getString("trigger");
                 String requested = effective.equals("power_menu_shutdown") ? "shutdown_requested" : "reboot_requested";
+                // This power request also serves already-expired timers; none may turn a pending power-off into a reboot.
+                long now = device.elapsed(); Instant wall = device.wall();
+                for (String rule : TIMERS) if (nextTimer(rule, now, wall, true, "") <= now)
+                    state.getJSONObject("timer_attempts").put(rule, occurrence(rule, wall));
                 state.put("action", requested);
                 if (effective.startsWith("power_menu_")) {
                     note(effective + "_requested"); permit.complete(true); return; // SystemUI owns the original call.

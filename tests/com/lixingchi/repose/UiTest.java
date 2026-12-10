@@ -80,10 +80,15 @@ public class UiTest {
         status.put("armed", true); activity.render(status);
         assertTrue(text(activity.body).contains(activity.getString(R.string.protection_on)));
         assertTrue(text(activity.body).contains(activity.getString(R.string.snooze)));
-        status.put("action", "failed"); activity.render(status);
-        assertTrue(text(activity.body).contains(activity.getString(R.string.acknowledge)));
+        for (String action : new String[]{"failed", "reboot_requested", "shutdown_requested"}) {
+            status.put("action", action); activity.render(status);
+            assertTrue(text(activity.body).contains(activity.getString(R.string.protection_on)));
+            assertTrue(text(activity.body).contains(activity.getString(R.string.snooze)));
+            assertEquals(action.equals("failed"), text(activity.body).contains(activity.getString(R.string.state_failed)));
+        }
         status.put("action", "running"); activity.render(status);
-        assertFalse(text(activity.body).contains(activity.getString(R.string.acknowledge)));
+        assertTrue(text(activity.body).contains(activity.getString(R.string.state_running)));
+        assertFalse(text(activity.body).contains(activity.getString(R.string.snooze)));
     }
     @Test public void allFieldsLiveOnFullScreensAndEditingDoesNotSendRequests() throws Exception {
         open(status());

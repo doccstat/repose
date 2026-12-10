@@ -113,11 +113,12 @@ public class EngineTest {
         Harness h = new Harness(); h.configure("fail_enabled", true, "fail_boot_reset", false);
         h.event("password_failure", "admin", 0, 1); h.restart("boot-b"); assertEquals(1, h.engine.status().getInt("failures"));
     }
-    @Test public void bfuNeverRebootsAndPersistentLatchPreventsReplay() throws Exception {
+    @Test public void bfuAndDuplicateEventsNeverRebootButNewFailuresStillDo() throws Exception {
         Harness h = new Harness(); h.configure("fail_enabled", true, "fail_limit", 1); h.bfu = true;
         h.event("password_failure", "admin", 0, 1); h.execute(); assertEquals(0, h.reboots);
         h.bfu = false; h.event("password_failure", "admin", 0, 2); h.execute(); assertEquals(1, h.reboots);
-        h.restart("boot-a"); h.event("password_failure", "admin", 0, 3); h.execute(); assertEquals(1, h.reboots);
+        h.restart("boot-a"); h.engine.event("password_failure", 0, h.now, h.sequence, "boot-a", "admin", 2); h.execute(); assertEquals(1, h.reboots);
+        h.event("password_failure", "admin", 0, 3); h.execute(); assertEquals(2, h.reboots); assertEquals(3, h.engine.status().getInt("failures"));
     }
     @Test public void bfuDisarmsExpiredWakeDeadline() throws Exception {
         Harness h = new Harness(); h.configure("timed_enabled", true, "timed_minutes", 1); h.unlock(); h.now += 60000;
@@ -167,7 +168,7 @@ public class EngineTest {
             h.restart("boot-a"); h.engine.tick(); assertTrue(h.actions.isEmpty());
         }
     }
-    @Test public void menuHonorsPauseFailureAndExplicitRetryDoesNotNeedAnAutomaticRearm() throws Exception {
+    @Test public void menuHonorsPauseFailureAndAcceptsTheNextPress() throws Exception {
         for (String choice : new String[]{"abort", "reboot"}) {
             Harness h = new Harness(); h.configure("power_menu_enabled", true, "profile", "17:21", "profile_failure", choice);
             h.pauseFails = true; var permit = h.engine.powerMenu("shutdown"); h.execute();
@@ -201,11 +202,56 @@ public class EngineTest {
         assertTrue(h.actions.isEmpty()); assertEquals("idle", h.engine.status().getString("action"));
         h.writeFails = false; h.configure("power_menu_enabled", false);
     }
-    @Test public void interruptedPowerMenuRequestIsNotReplayedAndCanBeAcknowledged() throws Exception {
-        Harness h = new Harness(); h.configure("power_menu_enabled", true, "profile", "17:21");
+    @Test public void interruptedMenuRequestIsNotReplayedAndDoesNotBlockSecurity() throws Exception {
+        Harness h = new Harness(); h.configure("power_menu_enabled", true, "profile", "17:21", "panic_enabled", true, "panic_secret", "1234");
         h.engine.powerMenu("shutdown"); h.actions.clear(); h.restart("boot-a");
         assertEquals("failed", h.engine.status().getString("action"));
-        h.engine.acknowledge(); h.engine.tick(); assertTrue(h.actions.isEmpty());
+        h.engine.tick(); assertTrue(h.actions.isEmpty());
+        assertTrue(h.engine.panic("1234", 0, "pin")); h.execute(); assertEquals(1, h.reboots);
+    }
+    @Test public void failedTimerDoesNotLoopOrBlockIndependentWindowAndNewUnlock() throws Exception {
+        Harness h = new Harness(); h.configure("timed_enabled", true, "timed_minutes", 1, "window_enabled", true, "window_minutes", 2,
+                "timezone", "UTC", "window_start", "00:00", "window_end", "00:00", "profile", "17:21");
+        h.unlock(); h.now += 60000; h.pauseFails = true; h.engine.tick(); h.execute(); assertEquals(1, h.pauses);
+        h.restart("boot-a"); assertEquals(h.now + 60000, h.engine.tick()); assertTrue(h.actions.isEmpty());
+        h.now += 60000; h.pauseFails = false; h.engine.tick(); h.execute(); assertEquals(1, h.reboots);
+        long nextWindow = h.engine.tick(); assertEquals(Instant.parse("2026-11-17T00:00:00Z"), h.wall().plusMillis(nextWindow - h.now));
+        h.now = nextWindow; h.engine.tick(); h.execute(); assertEquals(2, h.reboots);
+        h.unlock(); assertEquals(h.now + 60000, h.engine.tick()); h.now += 60000; h.engine.tick(); h.execute(); assertEquals(3, h.reboots);
+    }
+    @Test public void interruptedTimerDoesNotReplayAndNewDeadlineStillFires() throws Exception {
+        Harness h = new Harness(); h.configure("timed_enabled", true, "timed_minutes", 1); h.unlock(); h.now += 60000;
+        h.engine.tick(); h.actions.clear(); h.restart("boot-a");
+        assertEquals(Long.MAX_VALUE, h.engine.tick()); assertTrue(h.actions.isEmpty());
+        h.configure("timed_minutes", 2); assertEquals(h.now + 60000, h.engine.tick());
+        h.now += 60000; h.engine.tick(); h.execute(); assertEquals(1, h.reboots);
+    }
+    @Test public void menuPowerOffAlreadyServesOverdueTimers() throws Exception {
+        Harness h = new Harness(); h.configure("power_menu_enabled", true, "profile", "17:21", "timed_enabled", true, "timed_minutes", 1);
+        h.unlock(); h.now += 60000; var permit = h.engine.powerMenu("shutdown"); h.execute(); assertTrue(permit.get());
+        h.restart("boot-a"); assertEquals(Long.MAX_VALUE, h.engine.tick()); assertTrue(h.actions.isEmpty()); assertEquals(0, h.reboots);
+    }
+    @Test public void upgradeFromOldActionStateNeedsNoResetAndKeepsCounters() throws Exception {
+        for (String action : new String[]{"running", "failed", "reboot_requested", "shutdown_requested"}) {
+            Harness h = new Harness(); h.configure("timed_enabled", true, "timed_minutes", 1, "fail_enabled", true, "fail_limit", 2);
+            h.unlock(); h.now += 60000; h.saved.remove("timer_attempts");
+            h.saved.put("action", action).put("trigger", action.equals("shutdown_requested") ? "power_menu_shutdown" : "timed").put("failures", 1);
+            if (!action.equals("running")) h.saved.getJSONArray("log").put(h.wall() + " " + (action.equals("failed") ? "action_failed_IOException" : action));
+            h.restart("boot-a"); h.engine.tick(); h.execute();
+            int expected = action.equals("shutdown_requested") ? 1 : 0; assertEquals(expected, h.reboots);
+            h.event("password_failure", "admin", 0, 2); h.execute(); assertEquals(expected + 1, h.reboots);
+            assertEquals(2, h.engine.status().getInt("failures"));
+        }
+    }
+    @Test public void upgradeDoesNotConsumeANewerWindowOrUnlock() throws Exception {
+        for (boolean unlockedAgain : new boolean[]{false, true}) {
+            Harness h = new Harness(); h.configure("window_enabled", true, "window_minutes", 1,
+                    "window_start", "12:00", "window_end", "13:00", "timezone", "UTC", "profile", "17:21");
+            h.unlock(); h.now += 60000; h.pauseFails = true; h.engine.tick(); h.execute();
+            if (unlockedAgain) { h.now++; h.unlock(); h.now += 60000; } else h.now += 86400000;
+            h.saved.remove("timer_attempts"); h.restart("boot-a"); h.pauseFails = false;
+            h.engine.tick(); h.execute(); assertEquals(1, h.reboots);
+        }
     }
     @Test public void storageFailureNeverExecutes() throws Exception {
         Harness h = new Harness(); h.configure("fail_enabled", true, "fail_limit", 1); h.writeFails = true;
@@ -245,7 +291,7 @@ public class EngineTest {
         assertFalse(h.engine.panic(" panic password ", 0, "pin"));
         assertFalse(h.engine.panic("panic password", 0, "password"));
         assertTrue(h.engine.panic(" panic password ", 0, "password")); h.execute(); assertEquals(1, h.reboots);
-        h.engine.acknowledge(); assertTrue(h.engine.remote("sms", "  löck 🌙  ")); h.execute(); assertEquals(2, h.reboots);
+        assertTrue(h.engine.remote("sms", "  löck 🌙  ")); h.execute(); assertEquals(2, h.reboots);
         String exported = h.engine.status().toString();
         assertFalse(exported.contains("panic password")); assertFalse(exported.contains("löck"));
         assertFalse(h.saved.getJSONObject("secrets").toString().contains("password"));

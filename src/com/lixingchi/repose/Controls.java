@@ -32,11 +32,7 @@ public final class Controls extends TileService {
     }
     static String summary(Context context, JSONObject status) {
         JSONObject config = status.optJSONObject("config");
-        String action = status.optString("action", "idle");
-        if (!action.equals("idle")) {
-            int id = context.getResources().getIdentifier("state_" + action, "string", context.getPackageName());
-            return context.getString(id == 0 ? R.string.state_failed : id);
-        }
+        if (status.optString("action").equals("running")) return context.getString(R.string.state_running);
         return context.getString(!timers(config) && !untimed(config) ? R.string.protection_off
             : timers(config) && !untimed(config) && status.optBoolean("snoozed") ? R.string.snoozed
             : timers(config) && !untimed(config) && !status.optBoolean("armed") ? R.string.waiting_unlock : R.string.protection_on);
@@ -44,14 +40,15 @@ public final class Controls extends TileService {
     static void notification(Context context, JSONObject status) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         JSONObject config = status.optJSONObject("config");
-        if (!timers(config) && !untimed(config) && status.optString("action", "idle").equals("idle")) { manager.cancel(1); return; }
+        boolean running = status.optString("action").equals("running");
+        if (!timers(config) && !untimed(config) && !running) { manager.cancel(1); return; }
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
         manager.createNotificationChannel(new NotificationChannel("controls", context.getString(R.string.controls), NotificationManager.IMPORTANCE_LOW));
         Notification.Builder notification = new Notification.Builder(context, "controls")
             .setSmallIcon(R.drawable.ic_repose).setContentTitle(context.getString(R.string.app_name))
             .setContentText(context.getString(R.string.controls)).setContentIntent(open(context, "", 0))
             .setVisibility(Notification.VISIBILITY_SECRET).setOngoing(true);
-        if (timers(config) && status.optString("action", "idle").equals("idle")) {
+        if (timers(config) && !running) {
             boolean paused = status.optBoolean("snoozed") || status.optBoolean("skipped");
             notification.addAction(new Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_repose), context.getString(paused ? R.string.resume : R.string.snooze), open(context, paused ? "resume" : "snooze", 1)).build());
             if (config.optBoolean("window_enabled") && !status.optBoolean("skipped"))
